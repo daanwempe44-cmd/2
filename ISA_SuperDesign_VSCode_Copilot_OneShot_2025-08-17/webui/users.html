@@ -1,0 +1,65 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ISA — Users</title>
+    <link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/styles.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="wrap">
+        <strong>ISA — Intelligent Standards Assistant</strong>
+        <a class="bell" href="/ui/alerts">🔔</a>
+        <div class="nav">
+          <a class="active" href="/ui/users">Users</a>
+          <a href="/ui/admin">Admin</a>
+          <a href="/ui/graph">Graph</a>
+          <a href="/ui/login" style="margin-left:auto">Login</a>
+        </div>
+      </div>
+    </header>
+    <div class="wrap grid">
+      <section class="panel chat">
+        <h3>Chat</h3>
+        <div class="row"><input id="q" placeholder="Ask ISA..." /><button id="ask">Ask</button><button id="ask-stream">Ask (Stream)</button></div>
+        <div id="chatlog"></div>
+      </section>
+      <section class="panel docgen">
+        <h3>Document Generator</h3>
+        <input id="doc-title" placeholder="Title (e.g., ESG Compliance Brief)" />
+        <textarea id="doc-outline" placeholder="Outline or bullet points"></textarea>
+        <div class="row"><button id="gen-doc">Generate</button><a id="dl-link" href="#" download style="display:none">Download</a></div>
+        <pre id="doc-out"></pre>
+      </section>
+      <section class="panel memory">
+        <h3>Memory Browser</h3>
+        <div class="row"><input id="mem-q" placeholder="Search memory..." /><button id="mem-go">Go</button></div>
+        <ul id="mem-list"></ul>
+      </section>
+      <section class="panel esg">
+        <h3>ESG Standards Lookup</h3>
+        <div class="row">
+          <input id="esg-q" placeholder="e.g., CO2 lifecycle score, recycled content, FSC certificate" style="flex:1"/>
+          <button id="esg-go">Lookup</button>
+        </div>
+        <div id="esg-results"></div>
+      </section>
+      <section class="panel">
+        <h3>Projects</h3>
+        <div class="row"><button id="proj-add">New Project</button></div>
+        <div id="proj-list"></div>
+      </section>
+      <section class="panel simulate">
+        <h3>Scenario Simulation</h3>
+        <div class="row">
+          <select id="sim-type"><option value="regulation">New EU regulation</option><option value="adoption">Tech adoption shift</option></select>
+          <input id="sim-param" placeholder="e.g., 20% increase, 2026 Q1" />
+          <button id="sim-run">Run</button>
+        </div>
+        <pre id="sim-out"></pre>
+      </section>
+    </div>
+    <footer class="footer"><div class="wrap">Design tokens from Figma · Data from GS1/EFRAG/EUR-Lex · OpenRouter powers the LLM.</div></footer>
+    <script src="/static/app_users.js"></script>
+  </body>
+</html>

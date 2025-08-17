@@ -1,0 +1,62 @@
+{
+  "name": "isa-desktop",
+  "version": "0.2.0",
+  "main": "main.js",
+  "description": "ISA SuperDesign desktop wrapper",
+  "scripts": {
+    "dev": "electron .",
+    "start-api": "node start-api.js",
+    "dist": "electron-builder -c.extraMetadata.main=main.js",
+    "pack:mac": "electron-builder --mac dmg"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^24.9.1"
+  },
+  "build": {
+    "appId": "org.gs1.isa",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "universal"
+          ]
+        }
+      ],
+      "category": "public.app-category.developer-tools"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "directories": {
+      "output": "dist"
+    },
+    "extraResources": [
+      {
+        "from": "../../scripts",
+        "to": "scripts"
+      },
+      {
+        "from": "../../src",
+        "to": "src"
+      },
+      {
+        "from": "../../webui",
+        "to": "webui"
+      },
+      {
+        "from": "../../requirements.txt",
+        "to": "requirements.txt"
+      },
+      {
+        "from": "../../VERSION",
+        "to": "VERSION"
+      },
+      {
+        "from": "../../.env.example",
+        "to": ".env.example"
+      }
+    ]
+  }
+}

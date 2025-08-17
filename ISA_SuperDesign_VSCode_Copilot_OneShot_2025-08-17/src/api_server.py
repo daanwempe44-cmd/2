@@ -1,0 +1,364 @@
+from fastapi import FastAPI, Query, HTTPException, Request, Cookie
+from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.middleware.cors import CORSMiddleware
+from starlette.responses import StreamingResponse, Response, JSONResponse
+from pydantic import BaseModel
+import os, subprocess, sys, time, json, datetime
+
+from .assistant import AssistantOrchestrator
+from .auth import verify_credentials, create_token, decode_token
+from .pipelines.ingest_eur_lex import ingest_eurlex_esg
+from .pipelines.ingest_efrag import ingest_efrag_news
+from .pipelines.ingest_gs1_standards_log import ingest_gs1_standards_log
+from .metrics import METRICS
+
+app = FastAPI(title="ISA Superdesign API")
+orch = AssistantOrchestrator()
+
+# --- Middleware: CORS, security headers, rate limiting, body size guard ---
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+MAX_BODY_BYTES = int(os.getenv("ISA_MAX_BODY_BYTES", "2097152"))
+RATE_LIMIT_QPS = float(os.getenv("ISA_RATE_QPS", "5.0"))
+_RL_BUCKET = {"tokens": RATE_LIMIT_QPS, "last": time.time()}
+
+@app.middleware("http")
+async def security_and_limits(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > MAX_BODY_BYTES:
+        raise HTTPException(status_code=413, detail="Payload too large")
+    if os.getenv('ISA_TEST_MODE')=='1':
+        METRICS.inc('http_requests_total')
+        resp: Response = await call_next(request)
+    else:
+        now = time.time()
+        elapsed = now - _RL_BUCKET["last"]
+        _RL_BUCKET["last"] = now
+        _RL_BUCKET["tokens"] = min(RATE_LIMIT_QPS, _RL_BUCKET["tokens"] + elapsed * RATE_LIMIT_QPS)
+        cost = 1.0
+        if _RL_BUCKET["tokens"] < cost:
+            raise HTTPException(status_code=429, detail="Too Many Requests")
+        _RL_BUCKET["tokens"] -= cost
+        METRICS.inc('http_requests_total')
+        resp: Response = await call_next(request)
+    resp.headers.setdefault("X-Content-Type-Options","nosniff")
+    resp.headers.setdefault("X-Frame-Options","DENY")
+    resp.headers.setdefault("Referrer-Policy","no-referrer")
+    resp.headers.setdefault("Permissions-Policy","geolocation=(), microphone=(), camera=()")
+    resp.headers.setdefault("Cache-Control","no-store")
+    return resp
+
+# Static UI
+app.mount("/static", StaticFiles(directory="webui"), name="static")
+
+class AskReq(BaseModel):
+    question: str
+    explain: bool = False
+
+@app.post("/ask")
+def ask(req: AskReq):
+    if req.explain:
+        ans, x = orch.ask(req.question, explain=True)
+        METRICS.inc('ask_total')
+        return {"answer": ans, **(x if isinstance(x, dict) else {"trace": x})}
+    return {"answer": orch.ask(req.question)}
+
+# Streaming chat endpoint
+class AskStreamReq(BaseModel):
+    question: str
+    model: str | None = None
+
+@app.post("/ask_stream")
+def ask_stream(req: AskStreamReq):
+    from .llm_client import OpenRouterClient
+    client = OpenRouterClient()
+    q = req.question
+    def iter_chunks():
+        try:
+            import requests, json as _json
+            if client.stub:
+                ans, trace = orch.ask(q, explain=True)
+                yield _json.dumps({"delta": ans, "done": False}) + "\n"
+                yield _json.dumps({"trace": trace, "done": True}) + "\n"
+                return
+            headers = {"Authorization": f"Bearer {client.api_key}", "HTTP-Referer":"https://local-isa","X-Title":"ISA Superdesign","Content-Type":"application/json"}
+            payload = {"model": req.model or "openrouter/auto", "messages":[{"role":"user","content": q}], "stream": True}
+            r = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload, stream=True, timeout=60)
+            r.raise_for_status()
+            for line in r.iter_lines():
+                if not line: continue
+                try: yield line.decode("utf-8") + "\n"
+                except Exception: pass
+            yield '{"done": true}\n'
+        except Exception as e:
+            yield json.dumps({"error": str(e), "done": True}) + "\n"
+    return StreamingResponse(iter_chunks(), media_type="application/json")
+
+# UI routes
+@app.get("/ui", response_class=HTMLResponse)
+def ui_root():
+    return '<meta http-equiv="refresh" content="0; url=/ui/users" />'
+
+@app.get("/ui/users", response_class=HTMLResponse)
+def ui_users():
+    with open("webui/users.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+@app.get("/ui/admin", response_class=HTMLResponse)
+def ui_admin(isa_token: str | None = Cookie(default=None)):
+    role = get_user_role(isa_token)
+    if role != "admin":
+        return HTMLResponse('<div class="wrap"><h3>Admin only</h3><p>Please <a href="/ui/login">login</a> as admin.</p></div>', status_code=403)
+    with open("webui/admin.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+@app.get("/ui/alerts", response_class=HTMLResponse)
+def ui_alerts():
+    with open("webui/alerts.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+@app.get("/ui/login", response_class=HTMLResponse)
+def ui_login():
+    with open("webui/login.html", "r", encoding="utf-8") as f:
+        return f.read()
+
+# Tokens
+@app.post("/tokens/generate")
+def tokens_generate():
+    proc = subprocess.run([sys.executable, "scripts/generate_tokens.py"], capture_output=True, text=True)
+    return {"ok": proc.returncode == 0, "stdout": proc.stdout, "stderr": proc.stderr}
+
+@app.get("/tokens.css")
+def tokens_css():
+    path = "webui/tokens.css"
+    if os.path.exists(path):
+        return FileResponse(path, media_type="text/css")
+    return {"error": "tokens.css not found"}
+
+# Memory browser
+@app.get("/memory")
+def memory(query: str = Query(default="")):
+    items = []
+    g = orch.memory.dump_graph()
+    for name, ent in g.get("entities", {}).items():
+        if query and (query.lower() not in name.lower() and all(query.lower() not in o.lower() for o in ent.get("observations",[]))):
+            continue
+        preview = " ".join(ent.get("observations", [])[:1])[:140]
+        items.append({"name": name, "type": ent.get("type","unknown"), "preview": preview})
+    items = sorted(items, key=lambda x: x["name"].lower())[:200]
+    return {"items": items}
+
+# Document generation
+class DocReq(BaseModel):
+    title: str
+    outline: str = ""
+
+@app.post("/doc/generate")
+def doc_generate(req: DocReq):
+    q = f"Draft a markdown document titled '{req.title}'. Use this outline (optional): {req.outline}. Be concise, executive-ready, cite relevant GS1 standards and ESG attributes where appropriate."
+    ans, _x = orch.ask(q, explain=True)
+    md = f"# {req.title}\n\n{ans}\n"
+    os.makedirs("artifacts/docs", exist_ok=True)
+    fname = f"artifacts/docs/{int(time.time())}_{req.title.replace(' ','_')}.md"
+    with open(fname, "w", encoding="utf-8") as f:
+        f.write(md)
+    return {"markdown": md, "download": f"/download/{os.path.basename(fname)}"}
+
+@app.get("/download/{fname}")
+def download_doc(fname: str):
+    if ".." in fname or "/" in fname or "\\" in fname:
+        raise HTTPException(status_code=400, detail="invalid filename")
+    path = os.path.join("artifacts/docs", fname)
+    if os.path.exists(path):
+        return FileResponse(path, media_type="text/markdown", filename=fname)
+    return {"error": "not found"}
+
+# Semantic search
+class SearchReq(BaseModel):
+    query: str
+    focus: str | None = None
+
+@app.post("/search")
+def search(req: SearchReq):
+    try:
+        orch.rebuild_index_from_memory()
+    except Exception:
+        pass
+    hits = []
+    try:
+        hits = orch.retriever.search(req.query, k=8)
+    except Exception:
+        hits = []
+    results = []
+    for h in hits:
+        results.append({"id": h.get("id"), "score": h.get("score", 0.0), "text": h.get("text","")[:300], "title": h.get("meta",{}).get("type")})
+    return {"results": results}
+
+# Simulation
+class SimReq(BaseModel):
+    type: str
+    param: str
+
+@app.post("/simulate")
+def simulate(req: SimReq):
+    base = [r for r in orch.retriever.search("sustainability ESG regulation", k=5)] if getattr(orch, "retriever", None) else []
+    effect = 0.1 if "increase" in req.param.lower() or req.type=="regulation" else -0.05
+    for r in base: r["score"] = float(r.get("score",0.0) + effect)
+    summary = f"Applied scenario '{req.type}' with param '{req.param}'. Adjusted {len(base)} items by {effect:+.2f}."
+    explanation = "Scores shifted to reflect increased regulatory pressure / adoption; tune with real model later."
+    return {"summary": summary, "results": base, "explanation": explanation}
+
+# Alerts
+ALERTS_FILE = "artifacts/alerts.jsonl"
+def _read_alerts():
+    items = []
+    if os.path.exists(ALERTS_FILE):
+        with open(ALERTS_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                try: items.append(json.loads(line))
+                except: pass
+    return items
+
+@app.get("/alerts")
+def alerts_list():
+    return {"items": _read_alerts()[::-1]}
+
+class AlertReq(BaseModel):
+    title: str
+    message: str
+
+@app.post("/alerts")
+def alerts_add(req: AlertReq):
+    os.makedirs("artifacts", exist_ok=True)
+    rec = {"title": req.title, "message": req.message, "ts": datetime.datetime.utcnow().isoformat()+"Z"}
+    with open(ALERTS_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec)+"\n")
+    return {"ok": True, "item": rec}
+
+# Feedback
+FEEDBACK_FILE = "artifacts/feedback.jsonl"
+class FeedbackReq(BaseModel):
+    context: dict
+    type: str
+    value: str | None = None
+    text: str | None = None
+
+@app.post("/feedback")
+def feedback_add(req: FeedbackReq):
+    os.makedirs("artifacts", exist_ok=True)
+    rec = {"context": req.context, "type": req.type, "value": req.value, "text": req.text, "ts": datetime.datetime.utcnow().isoformat()+"Z"}
+    with open(FEEDBACK_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec)+"\n")
+    return {"ok": True}
+
+@app.get("/feedback")
+def feedback_list():
+    items = []
+    if os.path.exists(FEEDBACK_FILE):
+        with open(FEEDBACK_FILE, "r", encoding="utf-8") as f:
+            for line in f:
+                try: items.append(json.loads(line))
+                except: pass
+    return {"items": items[::-1]}
+
+# Admin
+@app.post("/admin/verify")
+def admin_verify():
+    proc = subprocess.run([sys.executable, "scripts/verify_credentials.py"], capture_output=True, text=True)
+    try:
+        data = json.loads(proc.stdout or "{}")
+    except Exception:
+        data = {"stdout": proc.stdout, "stderr": proc.stderr}
+    return data
+
+@app.post("/admin/ingest")
+def admin_ingest():
+    try: ingest_eurlex_esg(orch.memory, "ESG", limit=3)
+    except Exception: pass
+    try: ingest_efrag_news(orch.memory, limit=3)
+    except Exception: pass
+    try: ingest_gs1_standards_log(orch.memory)
+    except Exception: pass
+    try: orch.rebuild_index_from_memory()
+    except Exception: pass
+    return {"ok": True, "entities": len(orch.memory.dump_graph().get("entities",{}))}
+
+@app.post("/admin/reindex")
+def admin_reindex():
+    try:
+        orch.rebuild_index_from_memory()
+        return {"ok": True}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+# Auth
+@app.post("/auth/login")
+def auth_login(body: dict):
+    username = body.get("username",""); password = body.get("password","")
+    role = verify_credentials(username, password)
+    if not role: raise HTTPException(status_code=401, detail="Invalid credentials")
+    token = create_token(username, role)
+    resp = JSONResponse({"ok": True, "role": role})
+    resp.set_cookie("isa_token", token, httponly=True, secure=False, samesite="lax", max_age=86400)
+    return resp
+
+@app.post("/auth/logout")
+def auth_logout():
+    resp = JSONResponse({"ok": True}); resp.delete_cookie("isa_token"); return resp
+
+def get_user_role(token: str|None) -> str|None:
+    if not token: return None
+    ok, data = decode_token(token)
+    if not ok: return None
+    return data.get("role")
+
+@app.get("/auth/me")
+def auth_me(isa_token: str | None = Cookie(default=None)):
+    role = get_user_role(isa_token)
+    return {"role": role}
+
+# Graph & Projects & Metrics
+@app.get("/graph")
+def graph_dump(): return orch.memory.dump_graph()
+
+@app.get("/ui/graph", response_class=HTMLResponse)
+def ui_graph():
+    with open("webui/graph.html","r",encoding="utf-8") as f: return f.read()
+
+PROJECTS_FILE = "artifacts/projects.jsonl"
+@app.get("/projects")
+def projects_list():
+    items=[]; 
+    if os.path.exists(PROJECTS_FILE):
+        with open(PROJECTS_FILE,"r",encoding="utf-8") as f:
+            for line in f:
+                try: items.append(json.loads(line))
+                except: pass
+    return {"items": items}
+
+@app.post("/projects")
+def projects_add(item: dict):
+    os.makedirs("artifacts", exist_ok=True)
+    rec = {"ts": datetime.datetime.utcnow().isoformat()+"Z", **item}
+    with open(PROJECTS_FILE, "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec)+"\n")
+    return {"ok": True, "item": rec}
+
+@app.get("/metrics")
+def metrics():
+    from fastapi.responses import PlainTextResponse
+    return PlainTextResponse(METRICS.render_prom(), media_type="text/plain")
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "ts": int(time.time())}
+
+@app.get("/version")
+def version():
+    try:
+        with open("VERSION","r",encoding="utf-8") as f:
+            ver=f.read().strip()
+    except Exception:
+        ver="unknown"
+    return {"version": ver}
