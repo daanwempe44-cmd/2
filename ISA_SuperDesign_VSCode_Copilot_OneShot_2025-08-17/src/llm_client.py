@@ -1,4 +1,5 @@
 import os, logging, time
+import openai
 from typing import List, Dict, Any
 from .logging_conf import setup_logging
 setup_logging()
@@ -51,3 +52,30 @@ class OpenRouterClient:
                 log.error("OpenRouter error %s: %s", resp.status_code, resp.text[:200])
                 raise RuntimeError("OpenRouter call failed")
             time.sleep(self._backoff(attempts))
+
+class OpenAIClient:
+    def __init__(self):
+        self.api_key = os.getenv("OPENAI_API_KEY")
+        self.client = openai.OpenAI(api_key=self.api_key)
+        self.stub = None if self.api_key and os.getenv("ISA_TEST_MODE","0")!="1" else StubLLM()
+        log.info("LLM client mode: %s", "OPENAI" if not self.stub else "STUB")
+
+    def chat(self, messages: List[Dict[str,str]], model:str, **kwargs)->Dict[str,Any]:
+        if self.stub:
+            return self.stub.chat(messages, model=model, **kwargs)
+
+        t0 = time.time()
+        response = self.client.chat.completions.create(
+            model=model,
+            messages=messages,
+            **kwargs
+        )
+        dt = time.time()-t0
+        log.info("OpenAI call took %.2fs", dt)
+        return response.model_dump()
+
+def LLMClient():
+    provider = os.getenv("ISA_LLM_PROVIDER", "openrouter")
+    if provider == "openai":
+        return OpenAIClient()
+    return OpenRouterClient()

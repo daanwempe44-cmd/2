@@ -19,3 +19,13 @@ ul#mem-list li { padding: 6px 4px; border-bottom: 1px dashed var(--line); }
 .bell{float:right}
 .alert{border:1px solid var(--line); padding:8px;border-radius:8px;margin:8px 0;background:#fff}
 .feedback{display:flex; gap:8px; align-items:center}
+
+.htmx-indicator {
+    display: none;
+}
+.htmx-request .htmx-indicator {
+    display: inline;
+}
+.htmx-request.htmx-indicator {
+    display: inline;
+}
