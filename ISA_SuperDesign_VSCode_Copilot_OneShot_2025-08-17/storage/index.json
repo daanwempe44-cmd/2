@@ -17,22 +17,22 @@
   ],
   "vecs": null,
   "lex_df": {
-    "esg": 1,
-    "placeholder": 1,
     "query": 1,
+    "esg": 1,
     "eur": 1,
     "lex": 1,
-    "replace": 1,
-    "live": 1,
-    "offline": 1,
-    "news": 1,
-    "seeded": 1,
-    "seed": 1,
-    "production": 1,
-    "in": 1,
+    "placeholder": 1,
     "scraper": 1,
+    "in": 1,
+    "offline": 1,
+    "live": 1,
+    "production": 1,
+    "replace": 1,
+    "with": 1,
+    "seed": 1,
     "efrag": 1,
-    "with": 1
+    "news": 1,
+    "seeded": 1
   },
   "lex_vocab_docs": 2
 }
