@@ -13,27 +13,5 @@ function addFeedbackUI(container, ctx){
   comment.onclick=()=>{const t=prompt('Your comment'); if(t){ api('/feedback','POST',{context:ctx,type:'comment',text:t}); }};
   container.appendChild(div);
 }
-async function runSim(){
-  const type = document.getElementById('sim-type').value;
-  const param = document.getElementById('sim-param').value;
-  const data = await api('/simulate','POST',{type, param});
-  document.getElementById('sim-out').textContent = JSON.stringify(data, null, 2);
-}
-async function loadProjects(){
-  const d = await api('/projects'); const root = document.getElementById('proj-list'); if(!root) return;
-  root.innerHTML=''; (d.items||[]).slice(-50).reverse().forEach(p=>{
-    const div=document.createElement('div'); div.className='alert';
-    div.innerHTML=`<strong>${esc(p.title||'Untitled')}</strong><div>${esc(p.desc||'')}</div><small>${esc(p.ts||'')}</small>`;
-    root.appendChild(div);
-  });
-}
-async function addProject(){
-  const title = prompt('Project title'); if(!title) return;
-  const desc = prompt('Note/description')||'';
-  await api('/projects','POST',{title,desc}); loadProjects();
-}
 document.addEventListener('DOMContentLoaded', ()=>{
-  document.getElementById('sim-run').addEventListener('click', runSim);
-  document.getElementById('proj-add').addEventListener('click', addProject);
-  loadProjects().catch(()=>{});
 });
