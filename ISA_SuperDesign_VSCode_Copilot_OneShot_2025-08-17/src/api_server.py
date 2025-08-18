@@ -46,6 +46,7 @@ async def security_and_limits(request: Request, call_next):
     resp.headers.setdefault("Referrer-Policy","no-referrer")
     resp.headers.setdefault("Permissions-Policy","geolocation=(), microphone=(), camera=()")
     resp.headers.setdefault("Cache-Control","no-store")
+    resp.headers.setdefault("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'")
     return resp
 
 # Static UI
