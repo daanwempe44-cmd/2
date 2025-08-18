@@ -18,21 +18,21 @@
   "vecs": null,
   "lex_df": {
     "lex": 1,
+    "esg": 1,
     "query": 1,
     "eur": 1,
-    "esg": 1,
     "placeholder": 1,
-    "seed": 1,
-    "in": 1,
-    "with": 1,
-    "offline": 1,
-    "live": 1,
     "production": 1,
-    "news": 1,
+    "seed": 1,
     "efrag": 1,
-    "scraper": 1,
     "seeded": 1,
-    "replace": 1
+    "news": 1,
+    "with": 1,
+    "in": 1,
+    "offline": 1,
+    "replace": 1,
+    "scraper": 1,
+    "live": 1
   },
   "lex_vocab_docs": 2
 }
