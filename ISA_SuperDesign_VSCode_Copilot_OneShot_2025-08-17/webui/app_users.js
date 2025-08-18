@@ -13,24 +13,6 @@ function addFeedbackUI(container, ctx){
   comment.onclick=()=>{const t=prompt('Your comment'); if(t){ api('/feedback','POST',{context:ctx,type:'comment',text:t}); }};
   container.appendChild(div);
 }
-async function genDoc(){
-  const title = el('doc-title').value.trim() || 'Untitled';
-  const outline = el('doc-outline').value.trim();
-  const data = await api('/doc/generate','POST',{title, outline});
-  el('doc-out').textContent = data.markdown.slice(0, 8000);
-  const dl = el('dl-link'); dl.href = data.download; dl.style.display='inline-block'; dl.textContent='Download Markdown';
-}
-async function esgLookup(){
-  const q = el('esg-q').value.trim(); if(!q) return;
-  const data = await api('/search','POST',{query:q, focus:'esg'});
-  const root = el('esg-results'); root.innerHTML='';
-  data.results.forEach(r=>{
-    const d=document.createElement('div'); d.className='alert';
-    d.innerHTML = `<strong>${esc(r.title||r.id)}</strong> <span class="badge">${(r.score||0).toFixed(2)}</span><div>${esc(r.snippet||r.text||'')}</div>`;
-    addFeedbackUI(d, {kind:'esg', q, id:r.id});
-    root.appendChild(d);
-  });
-}
 async function runSim(){
   const type = document.getElementById('sim-type').value;
   const param = document.getElementById('sim-param').value;
@@ -51,8 +33,6 @@ async function addProject(){
   await api('/projects','POST',{title,desc}); loadProjects();
 }
 document.addEventListener('DOMContentLoaded', ()=>{
-  document.getElementById('gen-doc').addEventListener('click', genDoc);
-  document.getElementById('esg-go').addEventListener('click', esgLookup);
   document.getElementById('sim-run').addEventListener('click', runSim);
   document.getElementById('proj-add').addEventListener('click', addProject);
   loadProjects().catch(()=>{});

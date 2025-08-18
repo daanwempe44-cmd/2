@@ -225,6 +225,26 @@ def doc_generate(req: DocReq):
         f.write(md)
     return {"markdown": md, "download": f"/download/{os.path.basename(fname)}"}
 
+@app.post("/ui/doc/generate", response_class=HTMLResponse)
+async def doc_generate_ui(request: Request):
+    form = await request.form()
+    title = form.get("title", "Untitled")
+    outline = form.get("outline", "")
+    q = f"Draft a markdown document titled '{title}'. Use this outline (optional): {outline}. Be concise, executive-ready, cite relevant GS1 standards and ESG attributes where appropriate."
+    ans, _x = orch.ask(q, explain=True)
+    md = f"# {title}\n\n{ans}\n"
+    os.makedirs("artifacts/docs", exist_ok=True)
+    fname = f"artifacts/docs/{int(time.time())}_{title.replace(' ','_')}.md"
+    with open(fname, "w", encoding="utf-8") as f:
+        f.write(md)
+
+    download_url = f"/download/{os.path.basename(fname)}"
+    html = f"""
+    <pre id="doc-out">{md}</pre>
+    <a id="dl-link" href="{download_url}" download>Download</a>
+    """
+    return HTMLResponse(content=html, status_code=200)
+
 @app.get("/download/{fname}")
 def download_doc(fname: str):
     if ".." in fname or "/" in fname or "\\" in fname:
@@ -254,6 +274,28 @@ def search(req: SearchReq):
     for h in hits:
         results.append({"id": h.get("id"), "score": h.get("score", 0.0), "text": h.get("text","")[:300], "title": h.get("meta",{}).get("type")})
     return {"results": results}
+
+@app.post("/ui/esg/search", response_class=HTMLResponse)
+async def esg_search_ui(request: Request):
+    form = await request.form()
+    query = form.get("query", "")
+    try:
+        orch.rebuild_index_from_memory()
+    except Exception:
+        pass
+    hits = []
+    try:
+        hits = orch.retriever.search(query, k=8)
+    except Exception:
+        hits = []
+
+    html = ""
+    for h in hits:
+        title = h.get("meta",{}).get("type") or h.get("id")
+        score = h.get("score", 0.0)
+        text = h.get("text","")[:300]
+        html += f"""<div class="alert"><strong>{title}</strong> <span class="badge">{score:.2f}</span><div>{text}</div></div>"""
+    return HTMLResponse(content=html, status_code=200)
 
 # Simulation
 class SimReq(BaseModel):
