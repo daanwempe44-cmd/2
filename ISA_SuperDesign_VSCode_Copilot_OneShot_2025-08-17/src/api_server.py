@@ -311,6 +311,25 @@ def simulate(req: SimReq):
     explanation = "Scores shifted to reflect increased regulatory pressure / adoption; tune with real model later."
     return {"summary": summary, "results": base, "explanation": explanation}
 
+@app.post("/ui/simulate", response_class=HTMLResponse)
+async def simulate_ui(request: Request):
+    form = await request.form()
+    sim_type = form.get("type", "")
+    param = form.get("param", "")
+    base = [r for r in orch.retriever.search("sustainability ESG regulation", k=5)] if getattr(orch, "retriever", None) else []
+    effect = 0.1 if "increase" in param.lower() or sim_type=="regulation" else -0.05
+    for r in base: r["score"] = float(r.get("score",0.0) + effect)
+    summary = f"Applied scenario '{sim_type}' with param '{param}'. Adjusted {len(base)} items by {effect:+.2f}."
+    explanation = "Scores shifted to reflect increased regulatory pressure / adoption; tune with real model later."
+
+    import json
+    html = f"""
+    <p>{summary}</p>
+    <p><small>{explanation}</small></p>
+    <pre>{json.dumps(base, indent=2)}</pre>
+    """
+    return HTMLResponse(content=html, status_code=200)
+
 # Alerts
 ALERTS_FILE = "artifacts/alerts.jsonl"
 def _read_alerts():
@@ -429,23 +448,43 @@ def ui_graph():
     with open("webui/graph.html","r",encoding="utf-8") as f: return f.read()
 
 PROJECTS_FILE = "artifacts/projects.jsonl"
-@app.get("/projects")
-def projects_list():
-    items=[]; 
+
+@app.get("/ui/projects/new", response_class=HTMLResponse)
+def new_project_ui():
+    html = """
+    <form hx-post="/projects" hx-target="#proj-list" hx-swap="innerHTML">
+        <input type="text" name="title" placeholder="Project title" required>
+        <textarea name="desc" placeholder="Note/description"></textarea>
+        <button type="submit">Add Project</button>
+    </form>
+    """
+    return HTMLResponse(content=html, status_code=200)
+
+@app.get("/projects", response_class=HTMLResponse)
+def projects_list_ui():
+    items=[]
     if os.path.exists(PROJECTS_FILE):
         with open(PROJECTS_FILE,"r",encoding="utf-8") as f:
             for line in f:
                 try: items.append(json.loads(line))
                 except: pass
-    return {"items": items}
 
-@app.post("/projects")
-def projects_add(item: dict):
+    html = ""
+    for p in reversed(items[-50:]):
+        html += f"""<div class="alert"><strong>{p.get('title','Untitled')}</strong><div>{p.get('desc','')}</div><small>{p.get('ts','')}</small></div>"""
+    return HTMLResponse(content=html, status_code=200)
+
+@app.post("/projects", response_class=HTMLResponse)
+async def projects_add_ui(request: Request):
+    form = await request.form()
+    title = form.get("title")
+    desc = form.get("desc", "")
     os.makedirs("artifacts", exist_ok=True)
-    rec = {"ts": datetime.datetime.utcnow().isoformat()+"Z", **item}
+    rec = {"ts": datetime.datetime.utcnow().isoformat()+"Z", "title": title, "desc": desc}
     with open(PROJECTS_FILE, "a", encoding="utf-8") as f:
         f.write(json.dumps(rec)+"\n")
-    return {"ok": True, "item": rec}
+
+    return projects_list_ui()
 
 @app.get("/metrics")
 def metrics():

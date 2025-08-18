@@ -97,15 +97,25 @@
       </section>
       <section class="panel">
         <h3>Projects</h3>
-        <div class="row"><button id="proj-add">New Project</button></div>
-        <div id="proj-list"></div>
+        <div class="row">
+          <button id="proj-add" hx-get="/ui/projects/new" hx-target="#proj-list" hx-swap="beforebegin">New Project</button>
+        </div>
+        <div id="proj-list" hx-get="/projects" hx-trigger="load"></div>
       </section>
       <section class="panel simulate">
         <h3>Scenario Simulation</h3>
         <div class="row">
-          <select id="sim-type"><option value="regulation">New EU regulation</option><option value="adoption">Tech adoption shift</option></select>
-          <input id="sim-param" placeholder="e.g., 20% increase, 2026 Q1" />
-          <button id="sim-run">Run</button>
+          <select id="sim-type" name="type"><option value="regulation">New EU regulation</option><option value="adoption">Tech adoption shift</option></select>
+          <input id="sim-param" name="param" placeholder="e.g., 20% increase, 2026 Q1" />
+          <button id="sim-run"
+                  hx-post="/ui/simulate"
+                  hx-target="#sim-out"
+                  hx-swap="innerHTML"
+                  hx-indicator="#sim-loading"
+                  hx-include="[name='type'], [name='param']">
+            Run
+          </button>
+          <span id="sim-loading" class="htmx-indicator">Running...</span>
         </div>
         <pre id="sim-out"></pre>
       </section>
