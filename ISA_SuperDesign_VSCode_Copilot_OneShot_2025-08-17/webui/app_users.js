@@ -13,43 +13,6 @@ function addFeedbackUI(container, ctx){
   comment.onclick=()=>{const t=prompt('Your comment'); if(t){ api('/feedback','POST',{context:ctx,type:'comment',text:t}); }};
   container.appendChild(div);
 }
-async function ask(){
-  const q = el('q').value.trim(); if(!q) return;
-  const out = el('chatlog'); out.insertAdjacentHTML('beforeend', `<div><em>You:</em> ${esc(q)}</div>`);
-  const data = await api('/ask','POST',{question:q, explain:true});
-  const wrap=document.createElement('div');
-  const imp = (data.importance||[]).map(kv=>kv.join(': ')).join(', ');
-  wrap.innerHTML = `<div><strong>ISA:</strong> ${esc(data.answer)}<details><summary>Trace</summary><pre>${esc(data.trace||'')}</pre></details><div><small>Top terms: ${esc(imp)}</small></div></div>`;
-  addFeedbackUI(wrap, {kind:'chat', q});
-  out.appendChild(wrap); out.scrollTop = out.scrollHeight;
-}
-async function askStream(){
-  const q = el('q').value.trim(); if(!q) return;
-  const out = el('chatlog'); out.insertAdjacentHTML('beforeend', `<div><em>You:</em> ${esc(q)}</div>`);
-  const wrap=document.createElement('div'); const ans=document.createElement('div'); ans.innerHTML='<strong>ISA (stream):</strong> '; wrap.appendChild(ans); out.appendChild(wrap);
-  const res = await fetch('/ask_stream', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({question:q})});
-  const reader = res.body.getReader(); const dec = new TextDecoder(); let buf="";
-  while(true){
-    const {value, done} = await reader.read(); if(done) break;
-    buf += dec.decode(value,{stream:true});
-    const parts = buf.split('\n'); buf = parts.pop();
-    for (const line of parts){
-      if(!line.trim()) continue;
-      try{ const j = JSON.parse(line); if (j.delta){ ans.innerHTML += esc(j.delta); } }catch(e){}
-    }
-  }
-  out.scrollTop = out.scrollHeight;
-}
-async function memSearch(){
-  const q = el('mem-q').value.trim();
-  const data = await api('/memory?query=' + encodeURIComponent(q || ''));
-  const list = el('mem-list'); list.innerHTML = '';
-  data.items.forEach(it=>{
-    const li = document.createElement('li');
-    li.textContent = `[${it.name}] ${it.type} — ${it.preview}`;
-    list.appendChild(li);
-  });
-}
 async function genDoc(){
   const title = el('doc-title').value.trim() || 'Untitled';
   const outline = el('doc-outline').value.trim();
@@ -88,13 +51,9 @@ async function addProject(){
   await api('/projects','POST',{title,desc}); loadProjects();
 }
 document.addEventListener('DOMContentLoaded', ()=>{
-  document.getElementById('ask').addEventListener('click', ask);
-  document.getElementById('ask-stream').addEventListener('click', askStream);
-  document.getElementById('q').addEventListener('keydown', e=>{ if(e.key==='Enter') ask(); });
-  document.getElementById('mem-go').addEventListener('click', memSearch);
   document.getElementById('gen-doc').addEventListener('click', genDoc);
   document.getElementById('esg-go').addEventListener('click', esgLookup);
   document.getElementById('sim-run').addEventListener('click', runSim);
   document.getElementById('proj-add').addEventListener('click', addProject);
-  memSearch().catch(()=>{}); loadProjects().catch(()=>{});
+  loadProjects().catch(()=>{});
 });

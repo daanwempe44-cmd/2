@@ -64,36 +64,78 @@ def ask(req: AskReq):
         return {"answer": ans, **(x if isinstance(x, dict) else {"trace": x})}
     return {"answer": orch.ask(req.question)}
 
+@app.post("/ui/chat/ask", response_class=HTMLResponse)
+async def chat_ask_ui(request: Request):
+    form = await request.form()
+    question = form.get("question", "")
+    ans, x = orch.ask(question, explain=True)
+
+    # Simple HTML escaping
+    def esc(s):
+        return (s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;')
+
+    html = f"""
+    <div><em>You:</em> {esc(question)}</div>
+    <div><strong>ISA:</strong> {esc(ans)}<details><summary>Trace</summary><pre>{esc(str(x))}</pre></details></div>
+    """
+    return HTMLResponse(content=html, status_code=200)
+
+@app.post("/ui/chat/ask_stream_init", response_class=HTMLResponse)
+async def chat_ask_stream_init_ui(request: Request):
+    form = await request.form()
+    question = form.get("question", "")
+
+    # Simple HTML escaping
+    def esc(s):
+        return (s or '').replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;').replace("'", '&#39;')
+
+    html = f"""
+    <div><em>You:</em> {esc(question)}</div>
+    <div><strong>ISA (stream):</strong> """
+    return HTMLResponse(content=html, status_code=200)
+
 # Streaming chat endpoint
 class AskStreamReq(BaseModel):
     question: str
     model: str | None = None
 
-@app.post("/ask_stream")
-def ask_stream(req: AskStreamReq):
+@app.get("/ui/chat/ask_stream")
+async def chat_ask_stream_ui(request: Request):
     from .llm_client import OpenRouterClient
     client = OpenRouterClient()
-    q = req.question
-    def iter_chunks():
+    q = request.query_params.get("question", "")
+
+    async def iter_chunks():
         try:
             import requests, json as _json
             if client.stub:
                 ans, trace = orch.ask(q, explain=True)
-                yield _json.dumps({"delta": ans, "done": False}) + "\n"
-                yield _json.dumps({"trace": trace, "done": True}) + "\n"
+                yield f"data: {ans}</div>\n\n"
+                yield f"data: <details><summary>Trace</summary><pre>{trace}</pre></details>\n\n"
                 return
+
             headers = {"Authorization": f"Bearer {client.api_key}", "HTTP-Referer":"https://local-isa","X-Title":"ISA Superdesign","Content-Type":"application/json"}
-            payload = {"model": req.model or "openrouter/auto", "messages":[{"role":"user","content": q}], "stream": True}
+            payload = {"model": "openrouter/auto", "messages":[{"role":"user","content": q}], "stream": True}
             r = requests.post("https://openrouter.ai/api/v1/chat/completions", headers=headers, json=payload, stream=True, timeout=60)
             r.raise_for_status()
+
             for line in r.iter_lines():
                 if not line: continue
-                try: yield line.decode("utf-8") + "\n"
+                try:
+                    line = line.decode("utf-8")
+                    if line.startswith("data:"):
+                        line = line[5:].strip()
+                        if line == "[DONE]":
+                            break
+                        j = _json.loads(line)
+                        if "choices" in j and j["choices"][0]["delta"] and "content" in j["choices"][0]["delta"]:
+                            yield f"data: {j['choices'][0]['delta']['content']}\n\n"
                 except Exception: pass
-            yield '{"done": true}\n'
+            yield "data: </div>\n\n"
         except Exception as e:
-            yield json.dumps({"error": str(e), "done": True}) + "\n"
-    return StreamingResponse(iter_chunks(), media_type="application/json")
+            yield f"data: <strong>Error:</strong> {e}\n\n"
+
+    return StreamingResponse(iter_chunks(), media_type="text/event-stream")
 
 # UI routes
 @app.get("/ui", response_class=HTMLResponse)
@@ -148,6 +190,24 @@ def memory(query: str = Query(default="")):
         items.append({"name": name, "type": ent.get("type","unknown"), "preview": preview})
     items = sorted(items, key=lambda x: x["name"].lower())[:200]
     return {"items": items}
+
+@app.post("/ui/memory/search", response_class=HTMLResponse)
+async def memory_search_ui(request: Request):
+    form = await request.form()
+    query = form.get("query", "")
+    items = []
+    g = orch.memory.dump_graph()
+    for name, ent in g.get("entities", {}).items():
+        if query and (query.lower() not in name.lower() and all(query.lower() not in o.lower() for o in ent.get("observations",[]))):
+            continue
+        preview = " ".join(ent.get("observations", [])[:1])[:140]
+        items.append({"name": name, "type": ent.get("type","unknown"), "preview": preview})
+    items = sorted(items, key=lambda x: x["name"].lower())[:200]
+
+    html = ""
+    for item in items:
+        html += f"<li>[{item['name']}] {item['type']} — {item['preview']}</li>"
+    return HTMLResponse(content=html, status_code=200)
 
 # Document generation
 class DocReq(BaseModel):

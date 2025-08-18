@@ -3,6 +3,8 @@
   <head>
     <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>ISA — Users</title>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.6/dist/htmx.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/htmx.org@2.0.6/dist/ext/sse.js"></script>
     <link rel="stylesheet" href="/static/tokens.css"><link rel="stylesheet" href="/static/styles.css">
   </head>
   <body>
@@ -21,9 +23,29 @@
     <div class="wrap grid">
       <section class="panel chat">
         <h3>Chat</h3>
-        <div class="row"><input id="q" placeholder="Ask ISA..." /><button id="ask">Ask</button><button id="ask-stream">Ask (Stream)</button></div>
+        <div class="row">
+          <input id="q" name="question" placeholder="Ask ISA..." />
+          <button id="ask" hx-post="/ui/chat/ask" hx-target="#chatlog" hx-swap="beforeend" hx-include="[name='question']">Ask</button>
+          <button id="ask-stream"
+                  hx-ext="sse"
+                  hx-sse="connect:/ui/chat/ask_stream?question_dummy=1"
+                  hx-sse-swap="message"
+                  hx-target="#chatlog"
+                  hx-swap="beforeend"
+                  hx-include="[name='question']"
+                  hx-post="/ui/chat/ask_stream_init">
+            Ask (Stream)
+          </button>
+        </div>
         <div id="chatlog"></div>
       </section>
+      <script>
+        document.getElementById('q').addEventListener('input', function() {
+          var question = encodeURIComponent(this.value);
+          var streamButton = document.getElementById('ask-stream');
+          streamButton.setAttribute('hx-sse', 'connect:/ui/chat/ask_stream?question=' + question);
+        });
+      </script>
       <section class="panel docgen">
         <h3>Document Generator</h3>
         <input id="doc-title" placeholder="Title (e.g., ESG Compliance Brief)" />
@@ -33,7 +55,15 @@
       </section>
       <section class="panel memory">
         <h3>Memory Browser</h3>
-        <div class="row"><input id="mem-q" placeholder="Search memory..." /><button id="mem-go">Go</button></div>
+        <div class="row">
+          <input id="mem-q" name="query" placeholder="Search memory..."
+                 hx-post="/ui/memory/search"
+                 hx-trigger="keyup changed delay:500ms"
+                 hx-target="#mem-list"
+                 hx-swap="innerHTML"
+                 hx-indicator="#mem-loading" />
+          <span id="mem-loading" class="htmx-indicator">Loading...</span>
+        </div>
         <ul id="mem-list"></ul>
       </section>
       <section class="panel esg">
