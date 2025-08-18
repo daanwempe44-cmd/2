@@ -48,10 +48,23 @@
       </script>
       <section class="panel docgen">
         <h3>Document Generator</h3>
-        <input id="doc-title" placeholder="Title (e.g., ESG Compliance Brief)" />
-        <textarea id="doc-outline" placeholder="Outline or bullet points"></textarea>
-        <div class="row"><button id="gen-doc">Generate</button><a id="dl-link" href="#" download style="display:none">Download</a></div>
-        <pre id="doc-out"></pre>
+        <input id="doc-title" name="title" placeholder="Title (e.g., ESG Compliance Brief)" />
+        <textarea id="doc-outline" name="outline" placeholder="Outline or bullet points"></textarea>
+        <div class="row">
+          <button id="gen-doc"
+                  hx-post="/ui/doc/generate"
+                  hx-target="#doc-out-container"
+                  hx-swap="innerHTML"
+                  hx-indicator="#doc-loading"
+                  hx-include="[name='title'], [name='outline']">
+            Generate
+          </button>
+          <span id="doc-loading" class="htmx-indicator">Generating...</span>
+        </div>
+        <div id="doc-out-container">
+          <pre id="doc-out"></pre>
+          <a id="dl-link" href="#" download style="display:none">Download</a>
+        </div>
       </section>
       <section class="panel memory">
         <h3>Memory Browser</h3>
@@ -69,8 +82,16 @@
       <section class="panel esg">
         <h3>ESG Standards Lookup</h3>
         <div class="row">
-          <input id="esg-q" placeholder="e.g., CO2 lifecycle score, recycled content, FSC certificate" style="flex:1"/>
-          <button id="esg-go">Lookup</button>
+          <input id="esg-q" name="query" placeholder="e.g., CO2 lifecycle score, recycled content, FSC certificate" style="flex:1"/>
+          <button id="esg-go"
+                  hx-post="/ui/esg/search"
+                  hx-target="#esg-results"
+                  hx-swap="innerHTML"
+                  hx-indicator="#esg-loading"
+                  hx-include="[name='query']">
+            Lookup
+          </button>
+          <span id="esg-loading" class="htmx-indicator">Searching...</span>
         </div>
         <div id="esg-results"></div>
       </section>
