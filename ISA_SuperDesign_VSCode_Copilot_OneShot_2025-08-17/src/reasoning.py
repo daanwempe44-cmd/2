@@ -2,13 +2,13 @@ import logging
 from typing import List
 from .logging_conf import setup_logging
 from .utils.types import Thought, ReasoningResult
-from .llm_client import OpenRouterClient
+from .llm_client import LLMClient
 from .utils.routing import choose_model
 setup_logging(); log=logging.getLogger("reasoning")
 SYSTEM_PROMPT=("You are a careful analyst. Think step-by-step. End with 'Final answer:' line.")
 class SequentialReasoner:
-    def __init__(self, client: OpenRouterClient|None=None):
-        self.client = client or OpenRouterClient()
+    def __init__(self, client = None):
+        self.client = client or LLMClient()
     def run(self, question:str, context:str="", max_steps:int=5)->ReasoningResult:
         thoughts: List[Thought]=[]
         messages=[{"role":"system","content":SYSTEM_PROMPT},{"role":"user","content":f"Context: {context}\nQuestion: {question}"}]
