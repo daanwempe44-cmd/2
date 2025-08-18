@@ -40,16 +40,6 @@ async function askStream(){
   }
   out.scrollTop = out.scrollHeight;
 }
-async function memSearch(){
-  const q = el('mem-q').value.trim();
-  const data = await api('/memory?query=' + encodeURIComponent(q || ''));
-  const list = el('mem-list'); list.innerHTML = '';
-  data.items.forEach(it=>{
-    const li = document.createElement('li');
-    li.textContent = `[${it.name}] ${it.type} — ${it.preview}`;
-    list.appendChild(li);
-  });
-}
 async function genDoc(){
   const title = el('doc-title').value.trim() || 'Untitled';
   const outline = el('doc-outline').value.trim();
@@ -91,10 +81,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
   document.getElementById('ask').addEventListener('click', ask);
   document.getElementById('ask-stream').addEventListener('click', askStream);
   document.getElementById('q').addEventListener('keydown', e=>{ if(e.key==='Enter') ask(); });
-  document.getElementById('mem-go').addEventListener('click', memSearch);
   document.getElementById('gen-doc').addEventListener('click', genDoc);
   document.getElementById('esg-go').addEventListener('click', esgLookup);
   document.getElementById('sim-run').addEventListener('click', runSim);
   document.getElementById('proj-add').addEventListener('click', addProject);
-  memSearch().catch(()=>{}); loadProjects().catch(()=>{});
+  loadProjects().catch(()=>{});
 });

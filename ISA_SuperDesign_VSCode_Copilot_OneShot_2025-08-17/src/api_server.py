@@ -149,6 +149,24 @@ def memory(query: str = Query(default="")):
     items = sorted(items, key=lambda x: x["name"].lower())[:200]
     return {"items": items}
 
+@app.post("/ui/memory/search", response_class=HTMLResponse)
+async def memory_search_ui(request: Request):
+    form = await request.form()
+    query = form.get("query", "")
+    items = []
+    g = orch.memory.dump_graph()
+    for name, ent in g.get("entities", {}).items():
+        if query and (query.lower() not in name.lower() and all(query.lower() not in o.lower() for o in ent.get("observations",[]))):
+            continue
+        preview = " ".join(ent.get("observations", [])[:1])[:140]
+        items.append({"name": name, "type": ent.get("type","unknown"), "preview": preview})
+    items = sorted(items, key=lambda x: x["name"].lower())[:200]
+
+    html = ""
+    for item in items:
+        html += f"<li>[{item['name']}] {item['type']} — {item['preview']}</li>"
+    return HTMLResponse(content=html, status_code=200)
+
 # Document generation
 class DocReq(BaseModel):
     title: str
